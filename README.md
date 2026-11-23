@@ -1,6 +1,12 @@
 # Flow
 
-自托管的轻量 CI/CD 流水线（对标云效 Flow）：PostgreSQL（或内存）存储 + Shell / Docker / Kubernetes Runner；手动 / API / Git Webhook / cron 触发；加密密钥、Runner 标签、代码拉取、缓存与制品（本地或 S3/MinIO）、人工卡点、矩阵、重试、超时、钉钉/飞书/企业微信通知；用户登录、多租户与角色权限。
+Flow 是一个自托管的轻量 CI/CD 流水线平台，参考云效 Flow 的工作流。从代码提交开始，在同一条流水线中完成构建、测试、制品归档、部署审批和发布。Go Server 提供 Web 界面和 API，独立 Runner 执行任务。
+
+- **编排与触发**。用可视化画布或 YAML 定义阶段、任务及依赖，复用步骤模板，按需启用矩阵构建、并发控制和失败重试。支持手动、API、Git Webhook 和 cron 定时触发。
+- **执行与交付**。Runner 支持 Shell、Docker 和 Kubernetes，可按标签调度。构建制品可保存在本地或 S3 兼容存储中，主机部署支持审批和分批执行。
+- **运行与管理**。查看任务状态、实时日志、JUnit 测试报告及部署记录，按需要重试失败任务或回滚到指定的成功运行。支持租户隔离、流水线角色授权、加密密钥，以及钉钉、飞书、企业微信和通用 Webhook 通知。
+
+从[快速开始](#快速开始)启动 Server 和 Runner。用[最小流水线示例](examples/demo.yml)跑通构建、测试和部署阶段，或查看[完整 YAML 示例](examples/full.yml)了解配置。服务器部署见 [Docker 部署](#docker-部署)，集群任务执行见 [Kubernetes 执行器](#kubernetes-执行器)。
 
 ## 架构
 
@@ -73,7 +79,7 @@
 
 ## 快速开始
 
-需要 Go 1.23+、Node 18+、PostgreSQL 15+（不配置数据库时使用内存存储，重启即丢数据）。
+需要 Go 1.23.4+、Node 18+、PostgreSQL 15+（不配置数据库时使用内存存储，重启即丢数据）。
 
 开发环境可用 `scripts/dev-env.sh` 一键准备并在容器重建后恢复：缺 Go 时下载安装（安装包缓存在 `FLOW_DEV_HOME`，默认 `~/.claude/envcache/flow`），缺 PostgreSQL 时 apt 安装，并在 `FLOW_DEV_HOME/pgdata` 启动独立集群（角色 `flow/flow`，库 `flow_dev`、`flow_test`），数据随该目录保留；`eval "$(scripts/dev-env.sh --env)"` 导出 PATH 与数据库地址（`FLOW_DEV_DATABASE_URL`、`FLOW_TEST_DATABASE_URL`）。
 
