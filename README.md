@@ -1,12 +1,13 @@
 # Flow
 
-Flow 是一个自托管的轻量 CI/CD 流水线平台，参考云效 Flow 的工作流。从代码提交开始，在同一条流水线中完成构建、测试、制品归档、部署审批和发布。Go Server 提供 Web 界面和 API，独立 Runner 执行任务。
+Flow 是一个自托管 CI/CD 平台，参考云效 Flow 的工作流。团队可以在 Web 界面或 YAML 中编排流水线，把代码构建成制品，审批后部署到主机，并在同一个界面查看运行结果。Go Server 负责调度，独立 Runner 执行任务。
 
 - **编排与触发**。用可视化画布或 YAML 定义阶段、任务及依赖，复用步骤模板，按需启用矩阵构建、并发控制和失败重试。支持手动、API、Git Webhook 和 cron 定时触发。
-- **执行与交付**。Runner 支持 Shell、Docker 和 Kubernetes，可按标签调度。构建制品可保存在本地或 S3 兼容存储中，主机部署支持审批和分批执行。
-- **运行与管理**。查看任务状态、实时日志、JUnit 测试报告及部署记录，按需要重试失败任务或回滚到指定的成功运行。支持租户隔离、流水线角色授权、加密密钥，以及钉钉、飞书、企业微信和通用 Webhook 通知。
+- **执行与交付**。Runner 支持 Shell、Docker 和 Kubernetes，可按标签调度。主机可通过 SSH 或 Agent 接入，部署支持审批和分批执行。
+- **运行与追踪**。运行详情显示实时日志、触发提交、排队原因和 JUnit 测试报告。部署历史按运行汇总构建物、网盘或对象存储上传记录及主机部署结果。需要重新交付时，可按成功运行的配置和代码提交发起回滚。
+- **团队管理**。支持租户隔离、流水线角色、加密密钥和审计日志，并可向钉钉、飞书、企业微信或通用 Webhook 发送通知。
 
-从[快速开始](#快速开始)启动 Server 和 Runner。用[最小流水线示例](examples/demo.yml)跑通构建、测试和部署阶段，或查看[完整 YAML 示例](examples/full.yml)了解配置。服务器部署见 [Docker 部署](#docker-部署)，集群任务执行见 [Kubernetes 执行器](#kubernetes-执行器)。
+本地体验见[快速开始](#快速开始)，流水线配置见[完整 YAML 示例](examples/full.yml)。长期运行可参考 [Docker 部署](#docker-部署)，在集群中运行任务可参考 [Kubernetes 执行器](#kubernetes-执行器)。
 
 ## 架构
 
@@ -79,7 +80,7 @@ Flow 是一个自托管的轻量 CI/CD 流水线平台，参考云效 Flow 的�
 
 ## 快速开始
 
-需要 Go 1.23.4+、Node 18+、PostgreSQL 15+（不配置数据库时使用内存存储，重启即丢数据）。
+准备 Go 1.23.4+ 和 Node.js 18+，用两个终端启动 Server 和 Runner。以下命令使用内存存储，重启后运行记录会清空。持久化运行请配置 PostgreSQL 15+ 和 `FLOW_DATABASE_URL`。
 
 开发环境可用 `scripts/dev-env.sh` 一键准备并在容器重建后恢复：缺 Go 时下载安装（安装包缓存在 `FLOW_DEV_HOME`，默认 `~/.claude/envcache/flow`），缺 PostgreSQL 时 apt 安装，并在 `FLOW_DEV_HOME/pgdata` 启动独立集群（角色 `flow/flow`，库 `flow_dev`、`flow_test`），数据随该目录保留；`eval "$(scripts/dev-env.sh --env)"` 导出 PATH 与数据库地址（`FLOW_DEV_DATABASE_URL`、`FLOW_TEST_DATABASE_URL`）。
 
@@ -87,23 +88,29 @@ Flow 是一个自托管的轻量 CI/CD 流水线平台，参考云效 Flow 的�
 # 构建前端（产物嵌入 Server 二进制；未构建时 / 会提示先构建）
 (cd web && npm ci --include=dev && npm run build)
 
-# 终端 1：Server（启动时自动迁移；首次启动创建管理员 admin，密码取 FLOW_ADMIN_PASSWORD，未设置则随机生成并打印到日志）
-FLOW_DATABASE_URL=postgres://flow:flow@localhost:5432/flow FLOW_ADMIN_PASSWORD=change-me-now go run ./cmd/server
+# 终端 1：Server（首次启动生成 admin 的初始密码，并输出到日志）
+go run ./cmd/server
 
 # 浏览器打开 http://localhost:8080 登录 → 「账户设置 → 构建节点」添加节点，复制只显示一次的 Token
 #（或在节点机器上执行界面给出的 curl …/api/runner/install.sh | FLOW_RUNNER_TOKEN=… sh）
 # 终端 2：Runner
 FLOW_RUNNER_TOKEN=fr_xxx FLOW_RUNNER_LABELS=linux,docker go run ./cmd/runner -concurrency 2
+```
 
-# 终端 3（可选）：用 API 创建流水线并触发
-TOKEN=$(curl -s localhost:8080/api/auth/login -d '{"username":"admin","password":"change-me-now"}' | jq -r .token)
+在「流水线」中新建流水线，将 [demo.yml](examples/demo.yml) 粘贴到 YAML 编辑器，保存后手动运行。示例包含构建、测试和模拟部署三个阶段，可在运行详情查看阶段进度和步骤日志。
+
+也可在「API Key」页创建个人访问令牌，用 `curl` 和 `jq` 创建并触发示例流水线。
+
+```bash
+read -rsp 'Flow API Key: ' TOKEN
+printf '\n'
 H="Authorization: Bearer $TOKEN"
 PID=$(curl -s -H "$H" --data-binary @examples/demo.yml localhost:8080/api/pipelines | jq -r .id)
 RUN=$(curl -s -H "$H" -X POST localhost:8080/api/pipelines/$PID/runs -d '{"env":{"TARGET":"prod"}}' | jq -r .run.id)
 curl -s -H "$H" localhost:8080/api/runs/$RUN | jq '.run.status, [.jobs[] | {name, status}]'
 ```
 
-单团队自用也可以不注册 Runner：Server 和 Runner 都设置同一个 `FLOW_RUNNER_TOKEN`（共享 Token）。
+单团队自用时，也可为 Server 和 Runner 设置同一个 `FLOW_RUNNER_TOKEN`，让 Runner 使用共享 Token 领取任务。
 
 界面（顶部导航：流水线 / 环境与主机 / 模板 / 设置）：
 - **流水线**：列表支持搜索、分组、收藏、只看最近失败，显示最近 10 次运行趋势与成功率；「新建流水线」向导（模板库 → 名称 / 代码库 / 部署目标 → 画布确认）。
